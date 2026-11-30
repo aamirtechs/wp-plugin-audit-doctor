@@ -1,0 +1,5 @@
+plugin_id,name,slug,version,latest_version,active,last_updated,active_installs,tested_up_to,requires_php,author
+C-201,Contact Form 7,contact-form-7,6.0.9,6.0.9,yes,2027-06-01,5000000,6.9,7.4,Takayuki Miyoshi
+C-202,Classic Editor,classic-editor,1.6.7,1.6.7,yes,2027-06-02,5000000,6.9,7.4,WordPress Contributors
+C-203,Boundary Installs,boundary-installs,1.0.0,1.0.0,yes,2027-06-03,1000,6.9,7.4,Dev
+C-204,Fresh Plugin,fresh-plugin,2.0.0,2.0.0,yes,2027-06-04,2500,6.9,7.4,Dev

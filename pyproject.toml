@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wp-plugin-audit-doctor"
+version = "1.0.0"
+description = "Audit a WordPress plugin inventory CSV export for stale and abandoned plugins, inactive plugins still installed, outdated tested-up-to versions, PHP mismatches, available updates, low install counts, and duplicate slugs"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+wp-plugin-audit-doctor = "wp_plugin_audit_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["wp_plugin_audit_doctor"]
