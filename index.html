@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wp Plugin Audit Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Wp Plugin Audit Doctor</h1><p>Audit a WordPress plugin inventory CSV export for stale and abandoned plugins, inactive plugins still installed, outdated tested-up-to versions, PHP version mismatches, available updates, low install counts, and duplicate slugs.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a WordPress plugin inventory CSV export here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-stale">Stale days <span class="hint">(--stale-days)</span></label><input type="number" id="opt-stale" step="any" value="365"></div>
+<div><label for="opt-abandoned">Abandoned days <span class="hint">(--abandoned-days)</span></label><input type="number" id="opt-abandoned" step="any" value="730"></div>
+<div><label for="opt-installs">Min installs <span class="hint">(--min-installs)</span></label><input type="number" id="opt-installs" step="any" value="1000"></div>
+<div><label for="opt-wp">Current WP <span class="hint">(--current-wp)</span></label><input type="text" id="opt-wp" value="6.9"></div>
+<div><label for="opt-lag">Max WP lag <span class="hint">(--max-wp-lag)</span></label><input type="number" id="opt-lag" step="any" value="2"></div>
+<div><label for="opt-php">Current PHP <span class="hint">(--current-php)</span></label><input type="text" id="opt-php" value="8.2"></div>
+<div><label for="opt-asof">As of date <span class="hint">(--as-of)</span></label><input type="text" id="opt-asof" value="2026-11-18"></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="sample-clean" type="button">Load clean sample</button><button class="alt" id="sample-warnings" type="button">Load warnings-only sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/wp-plugin-audit-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of wp_plugin_audit_doctor.py. No DOM access in this block.
+function pyRepr(v) {
+  if (v === null || v === undefined) return "None";
+  if (typeof v === "string") {
+    var hasSingle = v.indexOf("'") >= 0, hasDouble = v.indexOf('"') >= 0;
+    var quote = (hasSingle && !hasDouble) ? '"' : "'";
+    var out = "";
+    for (var i = 0; i < v.length; i++) {
+      var ch = v[i], code = v.charCodeAt(i);
+      if (ch === "\\") out += "\\\\";
+      else if (ch === quote) out += "\\" + quote;
+      else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else if (code < 32 || code === 127) out += "\\x" + ("0" + code.toString(16)).slice(-2);
+      else out += ch;
+    }
+    return quote + out + quote;
+  }
+  return String(v);
+}
+function parseCsvRows(text) {
+  text = String(text == null ? "" : text).replace(/^\uFEFF/, "");
+  var rows = [], row = [], field = "", inQuotes = false, atFieldStart = true, i, ch;
+  for (i = 0; i < text.length; i++) {
+    ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"' && atFieldStart) { inQuotes = true; atFieldStart = false; }
+    else if (ch === ",") { row.push(field); field = ""; atFieldStart = true; }
+    else if (ch === "\r") { if (text[i + 1] !== "\n") { row.push(field); field = ""; rows.push(row); row = []; atFieldStart = true; } }
+    else if (ch === "\n") { row.push(field); field = ""; rows.push(row); row = []; atFieldStart = true; }
+    else { field += ch; atFieldStart = false; }
+  }
+  if (field !== "" || row.length || inQuotes) { row.push(field); rows.push(row); }
+  return rows;
+}
+function isLeap(y) { return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0); }
+function daysInMonth(y, mo) {
+  return [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+}
+function daysFromCivil(y, m, d) {
+  y -= m <= 2 ? 1 : 0;
+  var era = Math.floor((y >= 0 ? y : y - 399) / 400);
+  var yoe = y - era * 400;
+  var mp = (m + 9) % 12;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  z += 719468;
+  var era = Math.floor((z >= 0 ? z : z - 146096) / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var m = mp + (mp < 10 ? 3 : -9);
+  return [yoe + era * 400 + (m <= 2 ? 1 : 0), m, d];
+}
+function isoWeekday(days) { return ((days + 3) % 7 + 7) % 7 + 1; }
+function weeksInIsoYear(y) {
+  var jan1 = isoWeekday(daysFromCivil(y, 1, 1));
+  return (jan1 === 4 || (jan1 === 3 && isLeap(y))) ? 53 : 52;
+}
+function makeTs(y, mo, d, hh, mi, ss, micro, offsetUs) {
+  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return null;
+  if (hh > 23 || mi > 59 || ss > 59) return null;
+  var wallUs = BigInt(daysFromCivil(y, mo, d)) * 86400000000n
+    + BigInt(hh * 3600 + mi * 60 + ss) * 1000000n + BigInt(micro);
+  return { us: wallUs - offsetUs, y: y, mo: mo, d: d };
+}
+function fracMicro(frac) {
+  if (!frac) return 0;
+  return parseInt((frac + "000000").slice(0, 6), 10);
+}
+function parseOffset(text) {
+  var m = /^([+-])(\d{2})(?:(\d{2})(\d{2})?|:(\d{2})(?::(\d{2}))?)?(?:[.,](\d+))?$/.exec(text);
+  if (!m) return null;
+  var hh = +m[2];
+  var mi = m[3] !== undefined ? +m[3] : (m[5] !== undefined ? +m[5] : 0);
+  var ss = m[4] !== undefined ? +m[4] : (m[6] !== undefined ? +m[6] : 0);
+  var total = BigInt(hh * 3600 + mi * 60 + ss) * 1000000n + BigInt(fracMicro(m[7]));
+  if (total >= 86400000000n) return null;
+  return m[1] === "-" ? -total : total;
+}
+function parseTimeParts(text) {
+  var m = /^(\d{2}):(\d{2})(?::(\d{2}))?(?:[.,](\d+))?$/.exec(text);
+  if (m) return [+m[1], +m[2], m[3] ? +m[3] : 0, fracMicro(m[4])];
+  m = /^(\d{2})(\d{2})(\d{2})?(?:[.,](\d+))?$/.exec(text);
+  if (m) return [+m[1], +m[2], m[3] ? +m[3] : 0, fracMicro(m[4])];
+  m = /^(\d{2})(?:[.,](\d+))?$/.exec(text);
+  if (m) return [+m[1], 0, 0, fracMicro(m[2])];
+  return null;
+}
+function parseIsoDate(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return { y: +m[1], mo: +m[2], d: +m[3], rest: s.slice(10) };
+  m = /^(\d{4})-W(\d{2})(?:-(\d))?/.exec(s);
+  if (m) return weekDate(+m[1], +m[2], m[3] ? +m[3] : 1, s.slice(m[0].length));
+  m = /^(\d{4})W(\d{2})(\d)?/.exec(s);
+  if (m) return weekDate(+m[1], +m[2], m[3] ? +m[3] : 1, s.slice(m[0].length));
+  m = /^(\d{4})(\d{2})(\d{2})/.exec(s);
+  if (m) return { y: +m[1], mo: +m[2], d: +m[3], rest: s.slice(8) };
+  return null;
+}
+function weekDate(y, w, dow, rest) {
+  if (w < 1 || w > weeksInIsoYear(y) || dow < 1 || dow > 7) return null;
+  var jan4 = daysFromCivil(y, 1, 4);
+  var start = jan4 - (isoWeekday(jan4) - 1) + (w - 1) * 7 + (dow - 1);
+  var c = civilFromDays(start);
+  return { y: c[0], mo: c[1], d: c[2], rest: rest };
+}
+function parseIso(s) {
+  var date = parseIsoDate(s);
+  if (!date) return null;
+  if (date.y === null) return null;
+  var rest = date.rest;
+  if (rest === "") return makeTs(date.y, date.mo, date.d, 0, 0, 0, 0, 0n);
+  if (rest[0] === "+" || rest[0] === "-") {
+    var off = parseOffset(rest);
+    if (off === null) return null;
+    return makeTs(date.y, date.mo, date.d, 0, 0, 0, 0, off);
+  }
+  var timePart = rest.slice(1);
+  if (!timePart) return null;
+  var idx = -1;
+  for (var i = 0; i < timePart.length; i++) {
+    if (timePart[i] === "+" || timePart[i] === "-") { idx = i; break; }
+  }
+  var timeText = idx >= 0 ? timePart.slice(0, idx) : timePart;
+  var offsetUs = 0n;
+  if (idx >= 0) {
+    offsetUs = parseOffset(timePart.slice(idx));
+    if (offsetUs === null) return null;
+  }
+  var tp = parseTimeParts(timeText);
+  if (!tp) return null;
+  return makeTs(date.y, date.mo, date.d, tp[0], tp[1], tp[2], tp[3], offsetUs);
+}
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  text = String(text).trim();
+  if (!text) return null;
+  var candidate = text;
+  if (candidate.endsWith("Z") || candidate.endsWith("z")) candidate = candidate.slice(0, -1) + "+00:00";
+  var ts = parseIso(candidate);
+  if (ts) return ts;
+  var fmts = [
+    [/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})$/, "ymd"],
+    [/^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2})$/, "ymd"],
+    [/^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2})$/, "ymd"],
+    [/^(\d{4})-(\d{1,2})-(\d{1,2})$/, "ymd"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{1,2})$/, "dmy"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{1,2})$/, "mdy"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, "dmy"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, "mdy"]
+  ];
+  for (var i = 0; i < fmts.length; i++) {
+    var m = fmts[i][0].exec(candidate);
+    if (!m) continue;
+    var y, mo, d;
+    if (fmts[i][1] === "ymd") { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if (fmts[i][1] === "dmy") { d = +m[1]; mo = +m[2]; y = +m[3]; }
+    else { mo = +m[1]; d = +m[2]; y = +m[3]; }
+    var hh = m[4] !== undefined ? +m[4] : 0;
+    var mi = m[5] !== undefined ? +m[5] : 0;
+    var ss = m[6] !== undefined ? +m[6] : 0;
+    var t2 = makeTs(y, mo, d, hh, mi, ss, 0, 0n);
+    if (t2) return t2;
+  }
+  return null;
+}
+function fmtDate(ts) {
+  function p(n, w) { var s = String(n); while (s.length < w) s = "0" + s; return s; }
+  return p(ts.y, 4) + "-" + p(ts.mo, 2) + "-" + p(ts.d, 2);
+}
+function fmt1(x) {
+  // Python "%.1f" formatting: round half to even on the exact binary value.
+  if (typeof x !== "number" || !isFinite(x)) return String(x);
+  var neg = x < 0 || Object.is(x, -0);
+  var ax = Math.abs(x);
+  if (ax === 0) return (neg ? "-" : "") + "0.0";
+  var buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, ax);
+  var hi = buf.getUint32(0), lo = buf.getUint32(4);
+  var expBits = (hi >>> 20) & 0x7ff;
+  var mant, e2;
+  if (expBits === 0) { mant = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo); e2 = -1074; }
+  else { mant = ((BigInt(hi & 0xfffff) | 0x100000n) << 32n) | BigInt(lo); e2 = expBits - 1075; }
+  var digits, k;
+  if (e2 >= 0) { digits = mant << BigInt(e2); k = 0; }
+  else { digits = mant * (5n ** BigInt(-e2)); k = e2; }
+  var shift = k + 1, scaled;
+  if (shift >= 0) scaled = digits * (10n ** BigInt(shift));
+  else {
+    var div = 10n ** BigInt(-shift);
+    var q = digits / div, r = digits % div;
+    if (r * 2n > div || (r * 2n === div && (q & 1n) === 1n)) q += 1n;
+    scaled = q;
+  }
+  var ss = scaled.toString();
+  var intPart, fracDigit;
+  if (ss.length === 1) { intPart = "0"; fracDigit = ss; }
+  else { intPart = ss.slice(0, -1); fracDigit = ss.slice(-1); }
+  return (neg ? "-" : "") + intPart + "." + fracDigit;
+}
+function fmtDays(days) { return fmt1(days); }
+function daysBetween(earlier, later) { return (Number(later.us - earlier.us) / 1e6) / 86400; }
+function parseIntField(text) {
+  if (text === null || text === undefined) return [null, true];
+  var t = String(text).trim().split(",").join("");
+  if (!t) return [null, true];
+  if (!/^[+-]?\d(_?\d)*$/.test(t)) return [null, false];
+  var value = BigInt(t.split("_").join(""));
+  if (value < 0n) return [null, false];
+  return [value, true];
+}
+function parseIntArg(text) {
+  var t = String(text).trim();
+  if (!/^[+-]?\d(_?\d)*$/.test(t)) return null;
+  return BigInt(t.split("_").join(""));
+}
+function parseVersion(text) {
+  if (text === null || text === undefined) return null;
+  var t = String(text).trim();
+  if (!t) return null;
+  if (t.indexOf("-") >= 0) t = t.split("-")[0];
+  if (t.indexOf("+") >= 0) t = t.split("+")[0];
+  var parts = t.split(".");
+  var numbers = [];
+  for (var i = 0; i < parts.length; i++) {
+    var part = parts[i].trim();
+    if (!part || !/^\d+$/.test(part)) return null;
+    numbers.push(BigInt(part));
+  }
+  if (!numbers.length) return null;
+  return numbers;
+}
+function compareVersions(left, right) {
+  var width = Math.max(left.length, right.length);
+  for (var i = 0; i < width; i++) {
+    var a = i < left.length ? left[i] : 0n;
+    var b = i < right.length ? right[i] : 0n;
+    if (a < b) return -1;
+    if (a > b) return 1;
+  }
+  return 0;
+}
+function versionStr(parts) { return parts.map(function (p) { return String(p); }).join("."); }
+function wpVersionLag(tested, current) {
+  var testedMinor = tested.length > 1 ? tested[1] : 0n;
+  var currentMinor = current.length > 1 ? current[1] : 0n;
+  return (current[0] - tested[0]) * 10n + (currentMinor - testedMinor);
+}
+var FALSE_VALUES = ["no", "n", "false", "0", "off", "none", "inactive", ""];
+var TRUE_VALUES = ["yes", "y", "true", "1", "on", "active"];
+function parseFlag(text) {
+  if (text === null || text === undefined) return null;
+  var t = String(text).trim().toLowerCase();
+  if (FALSE_VALUES.indexOf(t) >= 0) return false;
+  if (TRUE_VALUES.indexOf(t) >= 0) return true;
+  return null;
+}
+function findColumn(headerSet, names) {
+  for (var i = 0; i < names.length; i++) if (headerSet[names[i]] !== undefined) return names[i];
+  return null;
+}
+function normalizeSlug(slug) {
+  return String(slug).trim().toLowerCase()
+    .split("ß").join("ss").split("ﬀ").join("ff").split("ﬁ").join("fi")
+    .split("ﬂ").join("fl").split("ﬃ").join("ffi").split("ﬄ").join("ffl")
+    .split("ﬅ").join("st").split("ﬆ").join("st");
+}
+function truncate(text, width) {
+  text = String(text);
+  if (text.length <= width) return text;
+  return text.slice(0, width - 3) + "...";
+}
+function fmtComma(v) {
+  var s = String(v);
+  var neg = s.charAt(0) === "-";
+  if (neg) s = s.slice(1);
+  s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return (neg ? "-" : "") + s;
+}
+function padRight(s, w) { s = String(s); while (s.length < w) s += " "; return s; }
+function padLeft(s, w) { s = String(s); while (s.length < w) s = " " + s; return s; }
+function F(plugin, rule, severity, message) { return { plugin: plugin, rule: rule, severity: severity, message: message }; }
+function findingStr(f) { return f.severity.toUpperCase() + " [" + f.rule + "] " + f.plugin + ": " + f.message; }
+function riskLevel(score) {
+  if (score >= 20) return "HIGH";
+  if (score >= 6) return "MEDIUM";
+  return "LOW";
+}
+function optVal(v, dflt) { return v === undefined || v === "" ? dflt : String(v); }
+window.runTool = function (inputText, options) {
+  options = options || {};
+  var staleDays = parseIntArg(optVal(options.staleDays, "365"));
+  if (staleDays === null || staleDays < 0n) return "ERROR: --stale-days must be a whole number of at least 0\n";
+  var abandonedDays = parseIntArg(optVal(options.abandonedDays, "730"));
+  if (abandonedDays === null || abandonedDays < 0n) return "ERROR: --abandoned-days must be a whole number of at least 0\n";
+  var minInstalls = parseIntArg(optVal(options.minInstalls, "1000"));
+  if (minInstalls === null || minInstalls < 0n) return "ERROR: --min-installs must be a whole number of at least 0\n";
+  var maxWpLag = parseIntArg(optVal(options.maxWpLag, "2"));
+  if (maxWpLag === null || maxWpLag < 0n) return "ERROR: --max-wp-lag must be a whole number of at least 0\n";
+  var currentWpText = optVal(options.currentWp, "6.9");
+  var currentPhpText = optVal(options.currentPhp, "8.2");
+  var asOfText = optVal(options.asOf, "2026-11-18");
+  var asOf = parseTimestamp(asOfText);
+  if (asOf === null) return "ERROR: --as-of " + pyRepr(asOfText) + " is not a readable date\n";
+  var currentWpParsed = parseVersion(currentWpText);
+  if (currentWpParsed === null) return "ERROR: --current-wp " + pyRepr(currentWpText) + " is not a readable version\n";
+  var currentPhpParsed = parseVersion(currentPhpText);
+  if (currentPhpParsed === null) return "ERROR: --current-php " + pyRepr(currentPhpText) + " is not a readable version\n";
+  var rows = parseCsvRows(inputText || "");
+  if (!rows.length) return "ERROR: input is empty, no header row found\n";
+  var header = rows[0].map(function (n) { return String(n).trim(); });
+  var headerSet = {};
+  header.forEach(function (n, i) { headerSet[n] = i; });
+  var idColumn = findColumn(headerSet, ["plugin_id", "plugin", "id"]);
+  if (idColumn === null) return "ERROR: input has no plugin_id column (header is: " + header.join(", ") + ")\n";
+  var nameColumn = findColumn(headerSet, ["name", "plugin_name"]);
+  var slugColumn = findColumn(headerSet, ["slug", "plugin_slug"]);
+  var versionColumn = findColumn(headerSet, ["version"]);
+  var latestColumn = findColumn(headerSet, ["latest_version", "latest", "newest_version"]);
+  var activeColumn = findColumn(headerSet, ["active", "active_flag", "is_active"]);
+  var updatedColumn = findColumn(headerSet, ["last_updated", "updated", "last_update", "last_updated_date", "update_date"]);
+  var installsColumn = findColumn(headerSet, ["active_installs", "installs", "active_installations"]);
+  var testedColumn = findColumn(headerSet, ["tested_up_to", "tested", "tested_up_to_version", "tested_upto"]);
+  var phpColumn = findColumn(headerSet, ["requires_php", "php", "php_version", "requires_php_version"]);
+  var authorColumn = findColumn(headerSet, ["author"]);
+  function cell(cells, col) { return col === null ? "" : (cells[col] !== undefined ? cells[col] : ""); }
+  var findings = [], plugins = [];
+  for (var r = 1; r < rows.length; r++) {
+    var row = rows[r];
+    var lineNumber = r + 1;
+    if (!row.length || row.every(function (c) { return !String(c).trim(); })) continue;
+    if (row.length !== header.length) {
+      findings.push(F("row " + lineNumber, "malformed-row", "error",
+        "row has " + row.length + " fields but the header has " + header.length + ", so the row was skipped"));
+      continue;
+    }
+    var cells = {};
+    header.forEach(function (n, i) { cells[n] = String(row[i]).trim(); });
+    var pluginId = cells[idColumn] || ("row " + lineNumber);
+    var plugin = {
+      id: pluginId, name: cell(cells, nameColumn), slug: cell(cells, slugColumn),
+      version: null, latestVersion: null, active: null, lastUpdated: null,
+      activeInstalls: null, testedUpTo: null, requiresPhp: null,
+      author: cell(cells, authorColumn),
+      versionInvalid: false, latestInvalid: false, installsInvalid: false,
+      testedInvalid: false, phpInvalid: false, updatedInvalid: false,
+      activeUnknown: false, line: lineNumber
+    };
+    var versionFields = [
+      [versionColumn, "version", "versionInvalid", "version"],
+      [latestColumn, "latestVersion", "latestInvalid", "latest_version"]
+    ];
+    for (var vi = 0; vi < versionFields.length; vi++) {
+      var vcol = versionFields[vi][0], vkey = versionFields[vi][1],
+          vinv = versionFields[vi][2], vlabel = versionFields[vi][3];
+      if (vcol === null) continue;
+      var vraw = cells[vcol];
+      if (!vraw) continue;
+      var vparsed = parseVersion(vraw);
+      if (vparsed === null) {
+        plugin[vinv] = true;
+        findings.push(F(pluginId, "invalid-version", "error",
+          vlabel + " " + pyRepr(vraw) + " is not a readable version, so the update check was skipped for this plugin"));
+      } else plugin[vkey] = vparsed;
+    }
+    if (activeColumn !== null) {
+      var araw = cells[activeColumn];
+      if (araw) {
+        var aparsed = parseFlag(araw);
+        if (aparsed === null) {
+          plugin.activeUnknown = true;
+          findings.push(F(pluginId, "unknown-active-flag", "warning",
+            "active flag " + pyRepr(araw) + " is not a recognised yes or no value, so the plugin was treated as active"));
+        } else plugin.active = aparsed;
+      } else plugin.active = false;
+    }
+    if (updatedColumn !== null) {
+      var uraw = cells[updatedColumn];
+      if (uraw) {
+        var uparsed = parseTimestamp(uraw);
+        if (uparsed === null) {
+          plugin.updatedInvalid = true;
+          findings.push(F(pluginId, "invalid-date", "error",
+            "last_updated " + pyRepr(uraw) + " is not a readable date"));
+        } else plugin.lastUpdated = uparsed;
+      }
+    }
+    if (installsColumn !== null) {
+      var ires = parseIntField(cells[installsColumn]);
+      if (!ires[1]) {
+        plugin.installsInvalid = true;
+        findings.push(F(pluginId, "invalid-installs", "error",
+          "active_installs " + pyRepr(cells[installsColumn]) + " is not a valid non-negative whole number, so it was left out of the installs total"));
+      } else plugin.activeInstalls = ires[0];
+    }
+    if (testedColumn !== null) {
+      var traw = cells[testedColumn];
+      if (traw) {
+        var tparsed = parseVersion(traw);
+        if (tparsed === null) {
+          plugin.testedInvalid = true;
+          findings.push(F(pluginId, "invalid-tested-up-to", "error",
+            "tested_up_to " + pyRepr(traw) + " is not a readable version, so the WordPress lag check was skipped for this plugin"));
+        } else plugin.testedUpTo = tparsed;
+      }
+    }
+    if (phpColumn !== null) {
+      var praw = cells[phpColumn];
+      if (praw) {
+        var pparsed = parseVersion(praw);
+        if (pparsed === null) {
+          plugin.phpInvalid = true;
+          findings.push(F(pluginId, "invalid-php-required", "error",
+            "requires_php " + pyRepr(praw) + " is not a readable version, so the PHP check was skipped for this plugin"));
+        } else plugin.requiresPhp = pparsed;
+      }
+    }
+    plugins.push(plugin);
+  }
+  var staleNum = Number(staleDays), abandonedNum = Number(abandonedDays);
+  plugins.forEach(function (plugin) {
+    var pluginId = plugin.id;
+    if (!plugin.name) {
+      findings.push(F(pluginId, "missing-name", "error",
+        "plugin has no name, so it cannot be found by its name or checked by name"));
+    }
+    if (!plugin.slug) {
+      findings.push(F(pluginId, "missing-slug", "warning",
+        "plugin has no slug, so it cannot be checked for duplicate slugs or matched to the plugin directory"));
+    }
+    if (plugin.version === null && !plugin.versionInvalid) {
+      findings.push(F(pluginId, "missing-version", "warning",
+        "plugin has no version recorded, so the update check was skipped for this plugin"));
+    }
+    if (plugin.lastUpdated === null) {
+      if (!plugin.updatedInvalid) {
+        findings.push(F(pluginId, "missing-last-updated", "warning",
+          "plugin has no last updated date recorded, so the stale and abandoned checks were skipped for this plugin"));
+      }
+    } else {
+      var age = daysBetween(plugin.lastUpdated, asOf);
+      if (age > abandonedNum) {
+        findings.push(F(pluginId, "abandoned-plugin", "error",
+          "last updated " + fmtDate(plugin.lastUpdated) + ", " + fmtDays(age) + " days ago, more than the " + abandonedDays + " day abandoned threshold, so the plugin has had no release in over two years"));
+      } else if (age > staleNum) {
+        findings.push(F(pluginId, "stale-plugin", "error",
+          "last updated " + fmtDate(plugin.lastUpdated) + ", " + fmtDays(age) + " days ago, more than the " + staleDays + " day stale threshold, so the plugin is due a review"));
+      }
+    }
+    if (plugin.active === false) {
+      findings.push(F(pluginId, "inactive-installed", "warning",
+        "plugin is inactive but still installed, so it should be removed if it is no longer needed"));
+    }
+    if (plugin.version !== null && plugin.latestVersion !== null) {
+      if (compareVersions(plugin.latestVersion, plugin.version) > 0) {
+        findings.push(F(pluginId, "update-available", "warning",
+          "version " + versionStr(plugin.version) + " is installed but version " + versionStr(plugin.latestVersion) + " is available, so the plugin is behind on updates"));
+      }
+    }
+    if (plugin.activeInstalls !== null && plugin.activeInstalls < minInstalls) {
+      findings.push(F(pluginId, "low-installs", "warning",
+        "plugin has only " + fmtComma(plugin.activeInstalls) + " active installs, below the minimum of " + fmtComma(minInstalls) + ", so very few sites use it and it is more likely to be abandoned"));
+    }
+    if (plugin.testedUpTo !== null && currentWpParsed !== null) {
+      var lag = wpVersionLag(plugin.testedUpTo, currentWpParsed);
+      if (lag > 0n) {
+        var severity, note;
+        if (lag > maxWpLag) { severity = "error"; note = "more than the " + maxWpLag + " release lag limit"; }
+        else { severity = "warning"; note = "within the " + maxWpLag + " release lag limit"; }
+        findings.push(F(pluginId, "outdated-tested-up-to", severity,
+          "plugin is tested only up to WordPress " + versionStr(plugin.testedUpTo) + ", " + lag + " minor " + (lag === 1n ? "release" : "releases") + " behind the current version " + currentWpText + ", " + note));
+      }
+    }
+    if (plugin.requiresPhp !== null && currentPhpParsed !== null) {
+      if (compareVersions(plugin.requiresPhp, currentPhpParsed) > 0) {
+        findings.push(F(pluginId, "php-version-mismatch", "error",
+          "plugin requires PHP " + versionStr(plugin.requiresPhp) + " but the site runs PHP " + currentPhpText + ", so the plugin will not run"));
+      }
+    }
+  });
+  var seenSlugs = new Map();
+  plugins.forEach(function (plugin) {
+    if (!plugin.slug) return;
+    var normalized = normalizeSlug(plugin.slug);
+    if (seenSlugs.has(normalized)) {
+      findings.push(F(plugin.id, "duplicate-slug", "error",
+        "slug " + pyRepr(plugin.slug) + " is already used by plugin " + seenSlugs.get(normalized) + ", so the two rows describe the same plugin or one of them is a copy"));
+    } else seenSlugs.set(normalized, plugin.id);
+  });
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var warnings = findings.length - errors;
+  var totalInstalls = 0n;
+  plugins.forEach(function (p) { if (p.activeInstalls !== null) totalInstalls += p.activeInstalls; });
+  var activeCount = plugins.filter(function (p) { return p.active !== false; }).length;
+  var inactiveCount = plugins.filter(function (p) { return p.active === false; }).length;
+  function ruleCount(rule) { return findings.filter(function (f) { return f.rule === rule; }).length; }
+  var counts = new Map();
+  findings.forEach(function (f) {
+    if (!counts.has(f.plugin)) counts.set(f.plugin, [0, 0]);
+    if (f.severity === "error") counts.get(f.plugin)[0] += 1;
+    else counts.get(f.plugin)[1] += 1;
+  });
+  var tableRows = [];
+  plugins.forEach(function (p) {
+    if (!counts.has(p.id)) return;
+    var e = counts.get(p.id)[0], w = counts.get(p.id)[1];
+    var score = e * 10 + w * 3;
+    tableRows.push({
+      plugin: p.id, name: p.name, slug: p.slug, risk: riskLevel(score), score: score,
+      findings: e + w, installs: p.activeInstalls !== null ? p.activeInstalls : 0n,
+      lastUpdated: p.lastUpdated
+    });
+  });
+  tableRows.sort(function (a, b) {
+    if (a.score !== b.score) return b.score - a.score;
+    if (a.installs !== b.installs) return a.installs > b.installs ? -1 : 1;
+    if (a.slug < b.slug) return -1;
+    if (a.slug > b.slug) return 1;
+    return 0;
+  });
+  var lines = findings.map(findingStr);
+  lines.push("");
+  lines.push("Plugins: " + plugins.length + ", findings: " + findings.length + ", errors: " + errors + ", warnings: " + warnings);
+  lines.push("Active: " + activeCount + ", inactive: " + inactiveCount + ", stale plugins: " + ruleCount("stale-plugin") + ", abandoned plugins: " + ruleCount("abandoned-plugin") + ", updates available: " + ruleCount("update-available") + ", duplicate slugs: " + ruleCount("duplicate-slug"));
+  lines.push("Total active installs: " + fmtComma(totalInstalls));
+  lines.push("");
+  lines.push("Risk table:");
+  lines.push(padRight("plugin", 8) + " " + padRight("name", 28) + " " + padRight("risk", 6) + " " + padLeft("score", 5) + " " + padLeft("findings", 8) + " " + padLeft("installs", 12) + " " + padLeft("last updated", 12));
+  tableRows.forEach(function (row) {
+    lines.push(padRight(row.plugin, 8) + " " + padRight(truncate(row.name, 28), 28) + " " + padRight(row.risk, 6) + " " + padLeft(row.score, 5) + " " + padLeft(row.findings, 8) + " " + padLeft(fmtComma(row.installs), 12) + " " + padLeft(row.lastUpdated !== null ? fmtDate(row.lastUpdated) : "-", 12));
+  });
+  if (findings.length === 0) { lines.push(""); lines.push("All plugins clean."); }
+  return lines.join("\n") + "\n";
+};
+</script>
+<script>
+var SAMPLE = "plugin_id,name,slug,version,latest_version,active,last_updated,active_installs,tested_up_to,requires_php,author\nG-101,Contact Form 7,contact-form-7,6.0.9,6.0.9,yes,2026-11-05,5000000,6.9,7.4,Takayuki Miyoshi\nG-102,Classic Editor,classic-editor,1.6.7,1.6.7,yes,2026-10-20,5000000,6.9,7.4,WordPress Contributors\nG-103,Old Security Scanner,old-security-scanner,1.2.0,1.2.0,yes,2023-03-15,8000,6.1,7.0,Old Dev\nG-104,SEO Booster Pro,seo-booster-pro,2.4.1,3.0.0,yes,2026-09-01,45000,6.8,7.4,SEO Team\nG-105,Duplicate Slug Plugin,duplicate-slug-plugin,1.0.0,1.0.0,yes,2026-11-01,1200,6.9,8.0,Dev A\nG-106,Gallery Lightbox,gallery-lightbox,3.1.0,3.1.0,no,2025-06-01,3000,6.7,7.4,Gallery Dev\nG-107,Tiny Niche Widget,tiny-niche-widget,0.9.1,0.9.1,yes,2024-06-01,120,6.5,7.2,Solo Dev\nG-108,Backup Buddy Clone,backup-buddy-clone,1.0.0,1.0.0,yes,2026-11-10,950,6.9,8.3,Backup Dev\nG-109,Forms Plus,forms-plus,2.0.0,2.0.0,yes,not-a-date,20000,6.9,7.4,Forms Co\nG-110,Cache Master,cache-master,1.5.2,1.5.2,yes,2026-11-12,abc,6.9,7.4,Cache Dev\nG-111,Bad Row,2026-11-01,2026-11-02\nG-112,Duplicate Slug Plugin 2,duplicate-slug-plugin,1.0.1,1.0.1,yes,2026-11-03,500,6.9,7.4,Dev B\nG-113,,,1.0.0,1.0.0,yes,2026-11-15,2000,6.9,7.4,Anon\nG-114,No Version Plugin,no-version-plugin,,,yes,2026-11-14,3000,6.9,7.4,Dev C\nG-115,Weird Version,weird-version,v2.x,2.0.0,yes,2026-11-13,4000,6.9,7.4,Dev D\nG-116,Old Tested Plugin,old-tested-plugin,1.1.0,1.1.0,yes,2026-10-01,60000,6.2,7.4,Dev E\nG-117,Inactive Old Plugin,inactive-old-plugin,0.5.0,0.5.0,no,2024-01-10,800,6.0,7.0,Dev F\nG-118,Fresh Plugin,fresh-plugin,1.0.0,1.0.0,yes,2026-11-17,1500,6.9,7.4,Dev G\nG-119,Missing Update Date,missing-date-plugin,1.3.0,1.3.0,yes,,9000,6.9,7.4,Dev H\nG-120,Update Available Plus,update-available-plus,1.0.0,1.2.0,yes,2026-11-16,25000,6.9,7.4,Dev I\nG-121,Boundary Stale,boundary-stale,1.0.0,1.0.0,yes,2025-11-18,5000,6.9,7.4,Dev J\nG-122,Boundary Abandoned,boundary-abandoned,1.0.0,1.0.0,yes,2024-11-18,5000,6.9,7.4,Dev K\nG-123,Low Installs Boundary,low-installs-boundary,1.0.0,1.0.0,yes,2026-11-15,1000,6.9,7.4,Dev L\nG-124,Tested Boundary,tested-boundary,1.0.0,1.0.0,yes,2026-11-14,5000,6.7,7.4,Dev M\nG-125,Unknown Active,unknown-active,1.0.0,1.0.0,maybe,2026-11-13,5000,6.9,7.4,Dev N\nG-126,Bad Tested Version,bad-tested-version,1.0.0,1.0.0,yes,2026-11-12,5000,six-point-nine,7.4,Dev O\nG-127,Bad PHP Version,bad-php-version,1.0.0,1.0.0,yes,2026-11-11,5000,6.9,php-eight,Dev P\nG-128,Inactive Clean,inactive-clean,1.0.0,1.0.0,no,2026-11-17,20000,6.9,7.4,Dev Q\n";
+var SAMPLE_CLEAN = "plugin_id,name,slug,version,latest_version,active,last_updated,active_installs,tested_up_to,requires_php,author\nC-201,Contact Form 7,contact-form-7,6.0.9,6.0.9,yes,2027-06-01,5000000,6.9,7.4,Takayuki Miyoshi\nC-202,Classic Editor,classic-editor,1.6.7,1.6.7,yes,2027-06-02,5000000,6.9,7.4,WordPress Contributors\nC-203,Boundary Installs,boundary-installs,1.0.0,1.0.0,yes,2027-06-03,1000,6.9,7.4,Dev\nC-204,Fresh Plugin,fresh-plugin,2.0.0,2.0.0,yes,2027-06-04,2500,6.9,7.4,Dev\n";
+var SAMPLE_WARNINGS = "plugin_id,name,slug,version,latest_version,active,last_updated,active_installs,tested_up_to,requires_php,author\nW-301,SEO Booster Pro,seo-booster-pro,2.4.1,3.0.0,yes,2027-06-01,45000,6.8,7.4,SEO Team\nW-302,Inactive Helper,inactive-helper,1.0.0,1.0.0,no,2027-06-02,20000,6.9,7.4,Dev\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var lastReport = "";
+document.getElementById("file").addEventListener("change", function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () { inputEl.value = String(reader.result || ""); };
+  reader.readAsText(f);
+});
+document.getElementById("sample").addEventListener("click", function () { inputEl.value = SAMPLE; });
+document.getElementById("sample-clean").addEventListener("click", function () { inputEl.value = SAMPLE_CLEAN; });
+document.getElementById("sample-warnings").addEventListener("click", function () { inputEl.value = SAMPLE_WARNINGS; });
+document.getElementById("run").addEventListener("click", function () {
+  var options = {
+    staleDays: document.getElementById("opt-stale").value,
+    abandonedDays: document.getElementById("opt-abandoned").value,
+    minInstalls: document.getElementById("opt-installs").value,
+    currentWp: document.getElementById("opt-wp").value,
+    maxWpLag: document.getElementById("opt-lag").value,
+    currentPhp: document.getElementById("opt-php").value,
+    asOf: document.getElementById("opt-asof").value
+  };
+  try {
+    lastReport = window.runTool(inputEl.value, options);
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+});
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "wp-plugin-audit-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
